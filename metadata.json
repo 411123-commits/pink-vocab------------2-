@@ -1,0 +1,6 @@
+{
+  "name": "Pink Vocab 粉嫩英文單字測驗室",
+  "description": "龍騰英文第三冊 L7～L9 專屬單字與片語測驗、複習與錯題本練習網站。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
