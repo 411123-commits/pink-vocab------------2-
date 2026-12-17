@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: '/pink-vocab------------2-/',
     plugins: [
       react(),
       tailwindcss(),
