@@ -1,9 +1,13 @@
+import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   BarChart3,
   BookOpen,
+  Cloud,
   Database,
   Layers,
+  LogIn,
+  LogOut,
   Play,
   RotateCcw,
 } from 'lucide-react';
@@ -15,6 +19,13 @@ interface HomePageProps {
   coverage: BankCoverage;
   wrongCount: number;
   quizCount: number;
+  user: User | null;
+  authReady: boolean;
+  authBusy: boolean;
+  syncingCloud: boolean;
+  authError: string | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onNavigate: (page: AppPage) => void;
 }
 
@@ -28,6 +39,13 @@ export function HomePage({
   coverage,
   wrongCount,
   quizCount,
+  user,
+  authReady,
+  authBusy,
+  syncingCloud,
+  authError,
+  onSignIn,
+  onSignOut,
   onNavigate,
 }: HomePageProps) {
   return (
@@ -84,6 +102,57 @@ export function HomePage({
           <HeartOutlineIcon className="w-6 h-6 text-[#D8C7F0]" />
         </div>
       </section>
+
+      {/* Privacy-Minimal Member Login & Cloud Sync Section */}
+      {authReady && (
+        <section
+          aria-label="會員登入與同步狀態"
+          className="rounded-2xl bg-white border border-[#E6DAF5] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-[#7A54B2] font-semibold text-base">
+              <Cloud className="w-5 h-5 shrink-0" />
+              <span>
+                {user
+                  ? `已登入會員${user.displayName ? `（${user.displayName}）` : ''}`
+                  : '會員登入與雲端紀錄同步'}
+              </span>
+            </div>
+            <p className="text-sm text-[#745F6E] leading-relaxed">
+              {user
+                ? syncingCloud
+                  ? '正在同步您的測驗紀錄與錯題資料...'
+                  : '您的測驗紀錄、錯題複習與自訂單字已安全同步，不會額外儲存電子郵件或個人隱私資料。'
+                : '使用 Google 帳號登入即可跨裝置保存測驗紀錄、錯題本與自訂單字；系統不會在資料庫儲存您的信箱或個人隱私資料。'}
+            </p>
+            {authError && (
+              <p className="text-xs font-medium text-[#B83265]">{authError}</p>
+            )}
+          </div>
+
+          {user ? (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignOut}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F2ECFA] hover:bg-[#E7DCF7] active:scale-[0.98] text-[#7A54B2] text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-center disabled:opacity-50"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>登出會員</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignIn}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#7A54B2] hover:bg-[#65419B] active:scale-[0.98] text-white text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-center disabled:opacity-50"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>{authBusy ? '登入中...' : 'Google 會員登入'}</span>
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Bank Completeness Notice (explicitly honors rule: show 尚未建立完整題庫 when missing) */}
       {!coverage.isComplete && (

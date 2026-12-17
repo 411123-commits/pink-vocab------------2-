@@ -1,0 +1,270 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLesson(val) {
+      return val is string && (val == 'L7' || val == 'L8' || val == 'L9');
+    }
+
+    function isValidScope(val) {
+      return val is string && (val == 'L7' || val == 'L8' || val == 'L9' || val == 'ALL');
+    }
+
+    function isValidItemType(val) {
+      return val is string && (val == 'word' || val == 'phrase');
+    }
+
+    function isValidQuizType(val) {
+      return val is string && (val == 'word' || val == 'phrase' || val == 'mixed');
+    }
+
+    function isValidQuizRecord(data, userId, recordId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerId',
+        'dateISO',
+        'scope',
+        'quizType',
+        'totalCount',
+        'correctCount',
+        'wrongCount',
+        'accuracy',
+        'isWrongReview',
+        'perLessonStats',
+        'wrongItems',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'ownerId',
+        'dateISO',
+        'scope',
+        'quizType',
+        'totalCount',
+        'correctCount',
+        'wrongCount',
+        'accuracy',
+        'isWrongReview',
+        'perLessonStats',
+        'wrongItems',
+        'createdAt'
+      ])
+      && data.id == recordId
+      && isValidId(data.id)
+      && data.ownerId is string
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && data.dateISO is string
+      && data.dateISO.size() >= 1
+      && data.dateISO.size() <= 40
+      && isValidScope(data.scope)
+      && isValidQuizType(data.quizType)
+      && data.totalCount is int
+      && data.totalCount >= 1
+      && data.totalCount <= 500
+      && data.correctCount is int
+      && data.correctCount >= 0
+      && data.correctCount <= data.totalCount
+      && data.wrongCount is int
+      && data.wrongCount >= 0
+      && data.wrongCount <= data.totalCount
+      && data.accuracy is int
+      && data.accuracy >= 0
+      && data.accuracy <= 100
+      && data.isWrongReview is bool
+      && data.perLessonStats is map
+      && data.perLessonStats.keys().hasAll(['L7', 'L8', 'L9'])
+      && data.perLessonStats.keys().hasOnly(['L7', 'L8', 'L9'])
+      && data.wrongItems is list
+      && data.wrongItems.size() <= 200
+      && (data.wrongItems.size() == 0 || (
+        data.wrongItems[0] is map
+        && data.wrongItems[0].keys().hasAll(['itemId', 'lesson', 'type', 'english', 'correctChinese', 'selectedChinese'])
+        && data.wrongItems[0].keys().hasOnly(['itemId', 'lesson', 'type', 'english', 'correctChinese', 'selectedChinese', 'partOfSpeech', 'relatedPhrases'])
+      ))
+      && data.createdAt == request.time;
+    }
+
+    function isValidWrongBankEntry(data, userId, itemId) {
+      return data.keys().hasAll([
+        'itemId',
+        'ownerId',
+        'lesson',
+        'type',
+        'english',
+        'correctChinese',
+        'lastSelectedChinese',
+        'missCount',
+        'lastMissedAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'itemId',
+        'ownerId',
+        'lesson',
+        'type',
+        'english',
+        'correctChinese',
+        'lastSelectedChinese',
+        'partOfSpeech',
+        'relatedPhrases',
+        'missCount',
+        'lastMissedAt',
+        'updatedAt'
+      ])
+      && data.itemId == itemId
+      && isValidId(data.itemId)
+      && data.ownerId is string
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && isValidLesson(data.lesson)
+      && isValidItemType(data.type)
+      && data.english is string
+      && data.english.size() >= 1
+      && data.english.size() <= 200
+      && data.correctChinese is string
+      && data.correctChinese.size() >= 1
+      && data.correctChinese.size() <= 300
+      && data.lastSelectedChinese is string
+      && data.lastSelectedChinese.size() >= 1
+      && data.lastSelectedChinese.size() <= 300
+      && (!('partOfSpeech' in data) || (data.partOfSpeech is string && data.partOfSpeech.size() <= 50))
+      && (!('relatedPhrases' in data) || (data.relatedPhrases is string && data.relatedPhrases.size() <= 300))
+      && data.missCount is int
+      && data.missCount >= 1
+      && data.missCount <= 10000
+      && data.lastMissedAt is string
+      && data.lastMissedAt.size() >= 1
+      && data.lastMissedAt.size() <= 40
+      && data.updatedAt == request.time;
+    }
+
+    function isValidCustomVocabItem(data, userId, itemId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerId',
+        'lesson',
+        'type',
+        'english',
+        'chinese',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'ownerId',
+        'lesson',
+        'type',
+        'english',
+        'chinese',
+        'partOfSpeech',
+        'relatedPhrases',
+        'deleted',
+        'updatedAt'
+      ])
+      && data.id == itemId
+      && isValidId(data.id)
+      && data.ownerId is string
+      && data.ownerId == userId
+      && data.ownerId == request.auth.uid
+      && isValidLesson(data.lesson)
+      && isValidItemType(data.type)
+      && data.english is string
+      && data.english.size() >= 1
+      && data.english.size() <= 200
+      && data.chinese is string
+      && data.chinese.size() >= 1
+      && data.chinese.size() <= 300
+      && (!('partOfSpeech' in data) || (data.partOfSpeech is string && data.partOfSpeech.size() <= 50))
+      && (!('relatedPhrases' in data) || (data.relatedPhrases is string && data.relatedPhrases.size() <= 300))
+      && (!('deleted' in data) || data.deleted is bool)
+      && data.updatedAt == request.time;
+    }
+
+    // Collection 1: Quiz Records (Append-only + Delete)
+    match /users/{userId}/quizRecords/{recordId} {
+      allow get: if isOwner(userId) && isValidId(recordId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isValidId(recordId) && isValidQuizRecord(incoming(), userId, recordId);
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(recordId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 2: Wrong Bank Entries
+    match /users/{userId}/wrongBank/{itemId} {
+      allow get: if isOwner(userId) && isValidId(itemId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isValidId(itemId) && isValidWrongBankEntry(incoming(), userId, itemId);
+      allow update: if isOwner(userId)
+        && isValidId(itemId)
+        && isValidWrongBankEntry(incoming(), userId, itemId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().itemId == existing().itemId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lesson',
+          'type',
+          'english',
+          'correctChinese',
+          'lastSelectedChinese',
+          'partOfSpeech',
+          'relatedPhrases',
+          'missCount',
+          'lastMissedAt',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 3: Custom Vocabulary Entries
+    match /users/{userId}/customVocab/{itemId} {
+      allow get: if isOwner(userId) && isValidId(itemId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isValidId(itemId) && isValidCustomVocabItem(incoming(), userId, itemId);
+      allow update: if isOwner(userId)
+        && isValidId(itemId)
+        && isValidCustomVocabItem(incoming(), userId, itemId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lesson',
+          'type',
+          'english',
+          'chinese',
+          'partOfSpeech',
+          'relatedPhrases',
+          'deleted',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

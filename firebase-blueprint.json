@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "QuizRecord": {
+      "title": "QuizRecord",
+      "description": "Privacy-minimal quiz result record owned by a signed-in student. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "dateISO": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["L7", "L8", "L9", "ALL"]
+        },
+        "quizType": {
+          "type": "string",
+          "enum": ["word", "phrase", "mixed"]
+        },
+        "totalCount": {
+          "type": "number"
+        },
+        "correctCount": {
+          "type": "number"
+        },
+        "wrongCount": {
+          "type": "number"
+        },
+        "accuracy": {
+          "type": "number"
+        },
+        "isWrongReview": {
+          "type": "boolean"
+        },
+        "perLessonStats": {
+          "type": "object"
+        },
+        "wrongItems": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "dateISO",
+        "scope",
+        "quizType",
+        "totalCount",
+        "correctCount",
+        "wrongCount",
+        "accuracy",
+        "isWrongReview",
+        "perLessonStats",
+        "wrongItems",
+        "createdAt"
+      ]
+    },
+    "WrongBankEntry": {
+      "title": "WrongBankEntry",
+      "description": "A missed vocabulary or phrase item tracked for spaced review by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "lesson": {
+          "type": "string",
+          "enum": ["L7", "L8", "L9"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["word", "phrase"]
+        },
+        "english": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "correctChinese": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "lastSelectedChinese": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "partOfSpeech": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "relatedPhrases": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "missCount": {
+          "type": "number"
+        },
+        "lastMissedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "itemId",
+        "ownerId",
+        "lesson",
+        "type",
+        "english",
+        "correctChinese",
+        "lastSelectedChinese",
+        "missCount",
+        "lastMissedAt",
+        "updatedAt"
+      ]
+    },
+    "CustomVocabItem": {
+      "title": "CustomVocabItem",
+      "description": "User-added or customized textbook vocabulary/phrase entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "lesson": {
+          "type": "string",
+          "enum": ["L7", "L8", "L9"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["word", "phrase"]
+        },
+        "english": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "chinese": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "partOfSpeech": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "relatedPhrases": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "lesson",
+        "type",
+        "english",
+        "chinese",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/quizRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/QuizRecord" },
+      "description": "Private quiz history records for each signed-in user (no PII stored)."
+    },
+    "/users/{userId}/wrongBank/{itemId}": {
+      "schema": { "$ref": "#/entities/WrongBankEntry" },
+      "description": "Private wrong-answer review items for each signed-in user."
+    },
+    "/users/{userId}/customVocab/{itemId}": {
+      "schema": { "$ref": "#/entities/CustomVocabItem" },
+      "description": "Private custom/edited vocabulary items for each signed-in user."
+    }
+  }
+}

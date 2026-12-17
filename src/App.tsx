@@ -1,6 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { TopBar } from './components/TopBar';
-import { getBankCoverage } from './data/vocabBank';
+import { BUILT_IN_TEXTBOOK_BANK, getBankCoverage } from './data/vocabBank';
+import { auth, googleProvider } from './firebase';
 import { AchievementsPage } from './pages/AchievementsPage';
 import { HomePage } from './pages/HomePage';
 import { QuizPlayPage } from './pages/QuizPlayPage';
@@ -9,6 +16,16 @@ import { QuizSetupPage } from './pages/QuizSetupPage';
 import { ReviewPage } from './pages/ReviewPage';
 import { VocabBankPage } from './pages/VocabBankPage';
 import { WrongReviewPage } from './pages/WrongReviewPage';
+import {
+  clearQuizHistoryInCloud,
+  clearWrongBankInCloud,
+  fetchUserCloudState,
+  mergeVocabWithCloudOverrides,
+  removeWrongEntryFromCloud,
+  saveQuizRecordToCloud,
+  upsertCustomVocabToCloud,
+  upsertWrongEntriesToCloud,
+} from './services/cloudSync';
 import type {
   AppPage,
   LessonScope,
@@ -43,6 +60,13 @@ export default function App() {
     loadWrongBank()
   );
 
+  // Firebase Auth state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   // Quiz setup state
   const [quizScope, setQuizScope] = useState<LessonScope>('ALL');
   const [quizType, setQuizType] = useState<QuizTypeFilter>('mixed');
@@ -56,6 +80,97 @@ export default function App() {
   const [latestResult, setLatestResult] = useState<QuizRecord | null>(null);
 
   const coverage = useMemo(() => getBankCoverage(vocabBank), [vocabBank]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+
+      if (!nextUser) {
+        setVocabBank(loadVocabBank());
+        setQuizHistory(loadQuizHistory());
+        setWrongBank(loadWrongBank());
+        return;
+      }
+
+      setSyncingCloud(true);
+      setAuthError(null);
+      try {
+        const cloud = await fetchUserCloudState(nextUser.uid);
+
+        // Merge guest local quiz records if not yet in cloud
+        const localHistory = loadQuizHistory();
+        const cloudIds = new Set(cloud.quizRecords.map((r) => r.id));
+        const unsyncedRecords = localHistory.filter((r) => !cloudIds.has(r.id));
+        for (const rec of unsyncedRecords) {
+          await saveQuizRecordToCloud(nextUser.uid, rec);
+        }
+
+        // Merge guest local wrong entries
+        const localWrong = loadWrongBank();
+        const cloudWrongIds = new Set(cloud.wrongBank.map((w) => w.itemId));
+        const unsyncedWrong = localWrong.filter(
+          (w) => !cloudWrongIds.has(w.itemId)
+        );
+        if (unsyncedWrong.length > 0) {
+          await upsertWrongEntriesToCloud(nextUser.uid, unsyncedWrong);
+        }
+
+        // Merge any custom local vocab items not in built-in bank
+        const builtInIds = new Set(BUILT_IN_TEXTBOOK_BANK.map((i) => i.id));
+        const cloudVocabIds = new Set(cloud.customVocabDocs.map((i) => i.id));
+        const localCustomItems = loadVocabBank().filter(
+          (i) => !builtInIds.has(i.id) && !cloudVocabIds.has(i.id)
+        );
+        if (localCustomItems.length > 0) {
+          await upsertCustomVocabToCloud(nextUser.uid, localCustomItems);
+        }
+
+        const refreshed =
+          unsyncedRecords.length > 0 ||
+          unsyncedWrong.length > 0 ||
+          localCustomItems.length > 0
+            ? await fetchUserCloudState(nextUser.uid)
+            : cloud;
+
+        setQuizHistory(refreshed.quizRecords);
+        setWrongBank(refreshed.wrongBank);
+        setVocabBank(mergeVocabWithCloudOverrides(refreshed.customVocabDocs));
+      } catch (err) {
+        console.error('Cloud sync error:', err);
+        setAuthError('雲端紀錄同步時發生問題，目前暫時顯示本機紀錄。');
+      } finally {
+        setSyncingCloud(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError('Google 登入未完成，請確認彈出視窗未被封鎖後再試一次。');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOut(auth);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const navigate = (nextPage: AppPage) => {
     setSetupError(null);
@@ -82,6 +197,9 @@ export default function App() {
     const updated = [...toAdd, ...vocabBank];
     setVocabBank(updated);
     saveVocabBank(updated);
+    if (user) {
+      void upsertCustomVocabToCloud(user.uid, toAdd);
+    }
     return toAdd.length;
   };
 
@@ -91,17 +209,31 @@ export default function App() {
     );
     setVocabBank(updated);
     saveVocabBank(updated);
+    if (user) {
+      void upsertCustomVocabToCloud(user.uid, [updatedItem]);
+    }
   };
 
   const handleDeleteItem = (id: string) => {
+    const target = vocabBank.find((item) => item.id === id);
     const updated = vocabBank.filter((item) => item.id !== id);
     setVocabBank(updated);
     saveVocabBank(updated);
+    if (user && target) {
+      void upsertCustomVocabToCloud(user.uid, [{ ...target, deleted: true }]);
+    }
   };
 
   const handleClearAllItems = () => {
+    const current = [...vocabBank];
     setVocabBank([]);
     saveVocabBank([]);
+    if (user && current.length > 0) {
+      void upsertCustomVocabToCloud(
+        user.uid,
+        current.map((item) => ({ ...item, deleted: true }))
+      );
+    }
   };
 
   // Quiz start & retake handlers
@@ -139,7 +271,6 @@ export default function App() {
       };
     });
 
-    // Combine vocabBank + wrongPool for distractors in case items were edited
     const distractorSource = [...vocabBank, ...wrongPool];
     const { questions, error } = buildQuizQuestions(
       wrongPool,
@@ -183,12 +314,56 @@ export default function App() {
       wrongItems: summary.wrongItems,
     };
 
-    const updatedHistory = appendQuizRecord(record);
-    setQuizHistory(updatedHistory);
+    if (user) {
+      setQuizHistory((prev) => [record, ...prev]);
+      void saveQuizRecordToCloud(user.uid, record);
 
-    if (summary.wrongItems.length > 0) {
-      const updatedWrong = mergeWrongAnswers(summary.wrongItems, dateISO);
-      setWrongBank(updatedWrong);
+      if (summary.wrongItems.length > 0) {
+        const nextMap = new Map(wrongBank.map((w) => [w.itemId, w]));
+        const changedEntries: WrongBankEntry[] = [];
+        for (const w of summary.wrongItems) {
+          const existing = nextMap.get(w.itemId);
+          const updatedEntry: WrongBankEntry = existing
+            ? {
+                ...existing,
+                lesson: w.lesson,
+                type: w.type,
+                english: w.english,
+                correctChinese: w.correctChinese,
+                lastSelectedChinese: w.selectedChinese,
+                partOfSpeech: w.partOfSpeech ?? existing.partOfSpeech,
+                relatedPhrases: w.relatedPhrases ?? existing.relatedPhrases,
+                missCount: existing.missCount + 1,
+                lastMissedAt: dateISO,
+              }
+            : {
+                itemId: w.itemId,
+                lesson: w.lesson,
+                type: w.type,
+                english: w.english,
+                correctChinese: w.correctChinese,
+                lastSelectedChinese: w.selectedChinese,
+                partOfSpeech: w.partOfSpeech,
+                relatedPhrases: w.relatedPhrases,
+                missCount: 1,
+                lastMissedAt: dateISO,
+              };
+          nextMap.set(w.itemId, updatedEntry);
+          changedEntries.push(updatedEntry);
+        }
+        const merged = Array.from(nextMap.values()).sort((a, b) =>
+          b.lastMissedAt.localeCompare(a.lastMissedAt)
+        );
+        setWrongBank(merged);
+        void upsertWrongEntriesToCloud(user.uid, changedEntries);
+      }
+    } else {
+      const updatedHistory = appendQuizRecord(record);
+      setQuizHistory(updatedHistory);
+      if (summary.wrongItems.length > 0) {
+        const updatedWrong = mergeWrongAnswers(summary.wrongItems, dateISO);
+        setWrongBank(updatedWrong);
+      }
     }
 
     setLatestResult(record);
@@ -205,7 +380,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFBF8] text-[#382834]">
-      <TopBar currentPage={page} onNavigate={navigate} />
+      <TopBar
+        currentPage={page}
+        onNavigate={navigate}
+        user={user}
+        authReady={authReady}
+        authBusy={authBusy}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+      />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
         {page === 'home' && (
@@ -213,6 +396,13 @@ export default function App() {
             coverage={coverage}
             wrongCount={wrongBank.length}
             quizCount={quizHistory.length}
+            user={user}
+            authReady={authReady}
+            authBusy={authBusy}
+            syncingCloud={syncingCloud}
+            authError={authError}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
             onNavigate={navigate}
           />
         )}
@@ -294,8 +484,23 @@ export default function App() {
             wrongEntries={wrongBank}
             distinctChineseCount={coverage.distinctChineseCount}
             onPracticeWrong={startWrongReviewQuiz}
-            onRemoveEntry={(itemId) => setWrongBank(removeWrongEntry(itemId))}
-            onClearWrongBank={() => setWrongBank(clearWrongBank())}
+            onRemoveEntry={(itemId) => {
+              if (user) {
+                setWrongBank((prev) => prev.filter((w) => w.itemId !== itemId));
+                void removeWrongEntryFromCloud(user.uid, itemId);
+              } else {
+                setWrongBank(removeWrongEntry(itemId));
+              }
+            }}
+            onClearWrongBank={() => {
+              if (user) {
+                const prevEntries = [...wrongBank];
+                setWrongBank([]);
+                void clearWrongBankInCloud(user.uid, prevEntries);
+              } else {
+                setWrongBank(clearWrongBank());
+              }
+            }}
             onBackHome={() => navigate('home')}
           />
         )}
@@ -306,7 +511,15 @@ export default function App() {
             wrongCount={wrongBank.length}
             onGoToQuiz={() => navigate('quiz-setup')}
             onGoToWrongReview={() => navigate('wrong-review')}
-            onClearHistory={() => setQuizHistory(clearQuizHistory())}
+            onClearHistory={() => {
+              if (user) {
+                const prevRecords = [...quizHistory];
+                setQuizHistory([]);
+                void clearQuizHistoryInCloud(user.uid, prevRecords);
+              } else {
+                setQuizHistory(clearQuizHistory());
+              }
+            }}
             onBackHome={() => navigate('home')}
           />
         )}

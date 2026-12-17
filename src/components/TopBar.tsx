@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { LogIn, LogOut, Menu, X } from 'lucide-react';
 import type { AppPage } from '../types/vocab';
 
 interface TopBarProps {
   currentPage: AppPage;
   onNavigate: (page: AppPage) => void;
+  user: User | null;
+  authReady: boolean;
+  authBusy: boolean;
+  onSignIn: () => void;
+  onSignOut: () => void;
 }
 
 const NAV_LINKS: Array<{ page: AppPage; label: string }> = [
@@ -15,7 +21,15 @@ const NAV_LINKS: Array<{ page: AppPage; label: string }> = [
   { page: 'achievements', label: '學習成果' },
 ];
 
-export function TopBar({ currentPage, onNavigate }: TopBarProps) {
+export function TopBar({
+  currentPage,
+  onNavigate,
+  user,
+  authReady,
+  authBusy,
+  onSignIn,
+  onSignOut,
+}: TopBarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleNav = (page: AppPage) => {
@@ -25,8 +39,8 @@ export function TopBar({ currentPage, onNavigate }: TopBarProps) {
 
   return (
     <header className="sticky top-0 z-30 bg-[#FFFBF8]/95 backdrop-blur-sm border-b border-[#F3DCE6]">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Wordmark (single line) */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+        {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => handleNav('home')}
@@ -61,8 +75,34 @@ export function TopBar({ currentPage, onNavigate }: TopBarProps) {
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary CTA + mobile menu toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Member Auth link + Primary CTA + Mobile menu toggle */}
+        <div className="flex items-center gap-3 shrink-0">
+          {authReady && (
+            <div className="hidden md:flex items-center">
+              {user ? (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[#745F6E] hover:text-[#D94E82] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>登出會員</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onSignIn}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[#7A54B2] hover:text-[#D94E82] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>{authBusy ? '登入中...' : '會員登入'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => handleNav('quiz-setup')}
@@ -78,7 +118,11 @@ export function TopBar({ currentPage, onNavigate }: TopBarProps) {
             aria-expanded={mobileMenuOpen}
             className="md:hidden p-2.5 rounded-xl text-[#382834] hover:bg-[#FDEAF0] transition-colors cursor-pointer"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileMenuOpen ? (
+              <X className="w-5 h-5" />
+            ) : (
+              <Menu className="w-5 h-5" />
+            )}
           </button>
         </div>
       </div>
@@ -117,6 +161,24 @@ export function TopBar({ currentPage, onNavigate }: TopBarProps) {
           >
             錯題複習
           </button>
+          {authReady && (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                if (user) onSignOut();
+                else onSignIn();
+              }}
+              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-[#7A54B2] hover:bg-[#F2ECFA] transition-colors cursor-pointer"
+            >
+              {user
+                ? '登出會員（目前雲端同步中）'
+                : authBusy
+                  ? 'Google 會員登入中...'
+                  : 'Google 會員登入'}
+            </button>
+          )}
         </nav>
       )}
     </header>
